@@ -16,12 +16,12 @@
     ignore:   [/unsent a message/i, /removed a message/i, /message was removed/i, /deleted a message/i, /^message removed$/i],
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const state = { running: false, done: 0, skipped: 0, why: '', trace: [], fails: [], speed: 2 };
+  const state = { running: false, done: 0, skipped: 0, why: '', trace: [], fails: [], speed: 2, removedForMe: 0, lastForMe: false };
   // Fixed pauses shrink with the speed factor (1 = careful, 1.5 = normal, 2 = fast). Real waits for Facebook don't.
   const pace = (ms) => sleep(ms / state.speed);
   const note = (m) => { state.trace.push(m); if (state.trace.length > 40) state.trace.shift(); };
   const say = (m) => { try { Android.report(m); } catch (e) { console.log(m); } };
-  const progress = (extra) => say('Unsent ' + state.done + ', skipped ' + state.skipped +
+  const progress = (extra) => say('Unsent ' + state.done + (state.removedForMe ? ', removed for you ' + state.removedForMe : '') + ', skipped ' + state.skipped +
     (state.why ? ' (last skip: ' + state.why + ')' : '') + (extra ? ' ' + extra : ''));
 
   const label = (el) => (el.getAttribute('aria-label') || '').trim();
@@ -162,7 +162,9 @@
       lastTop = r.top;
       await pace(150);
     }
-    return false;
+    // Still shifting (big photos/videos loading) - go ahead anyway if it is at least partly on screen.
+    const r = el.getBoundingClientRect(), c = sc.getBoundingClientRect();
+    return Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top) >= Math.min(r.height, 60);
   }
 
   async function tryUnsend(bubble, sc) {
@@ -179,19 +181,30 @@
     }
     if (!more) { state.why = 'no actions toolbar'; return false; }
     if (!(await tap(more))) { state.why = 'toolbar not tappable'; escape(); return false; }
-    const item = await waitFor(() => find(document, '[role="menuitem"]', L.menu), 1500);
+    let item = await waitFor(() => find(document, '[role="menuitem"]', L.menu), 1500);
+    // Some entries (call logs etc.) have no Unsend at all, only "Remove" (for you). Only then use Remove.
+    let forMe = false;
+    if (!item) { item = find(document, '[role="menuitem"]', L.confirm); forMe = !!item; }
+    state.lastForMe = forMe;
     if (!item) { state.why = 'no Unsend in menu [' + menuTexts() + ']'; escape(); await sleep(300); return false; }
     if (!(await tap(item))) { state.why = 'Unsend item not tappable'; escape(); return false; }
     const dlg = await waitFor(dialog, 2000);
     if (!dlg) { state.why = 'no dialog'; return false; }
-    // Two dialog variants: radio options ("Unsend for everyone" / "Unsend for you"), or a plain
-    // confirmation titled "Unsend for everyone" (cards such as location sharing).
-    const opt = await waitFor(() => find(dlg, 'label', L.everyone) ||
-      (L.everyone.some((re) => re.test(ownText(dlg))) && !find(dlg, 'label', L.forYou) ? dlg : null), 1500);
-    if (!opt) { state.why = 'no "for everyone" option'; escape(); await sleep(300); return false; }
-    if (opt !== dlg) {                          // radio variant: "for everyone" is normally preselected
-      const input = opt.control;                // the <input> this label belongs to
-      if (!(input && input.checked)) { await tap(opt); await pace(200); }
+    if (!forMe) {
+      // Two dialog variants: radio options ("Unsend for everyone" / "Unsend for you"), or a plain
+      // confirmation titled "Unsend for everyone" (cards such as location sharing).
+      let opt = await waitFor(() => find(dlg, 'label', L.everyone) ||
+        (L.everyone.some((re) => re.test(ownText(dlg))) && !find(dlg, 'label', L.forYou) ? dlg : null), 1500);
+      if (!opt) {
+        // Second choice: the dialog only offers "Unsend for you".
+        opt = find(dlg, 'label', L.forYou);
+        if (!opt) { state.why = 'no "for everyone" option'; escape(); await sleep(300); return false; }
+        forMe = true; state.lastForMe = true;
+      }
+      if (opt !== dlg) {                          // radio variant: "for everyone" is normally preselected
+        const input = opt.control;                // the <input> this label belongs to
+        if (!(input && input.checked)) { await tap(opt); await pace(200); }
+      }
     }
     const ok = find(dlg, '[role="button"]', L.confirm);
     if (!ok) { state.why = 'no Remove button'; escape(); return false; }
@@ -238,9 +251,12 @@
         let ok = false;
         for (let attempt = 1; attempt <= 3 && !ok && state.running; attempt++) {
           ok = await tryUnsend(bubble, sc);
-          if (!ok) { escape(); await pace(900); }   // retry transient failures
+          // Retry transient failures, but not messages Facebook never lets you unsend for everyone
+          // (call entries etc. only offer "Remove" for you): retrying can't change that.
+          if (!ok && /^no Unsend in menu/.test(state.why)) { escape(); break; }
+          if (!ok) { escape(); await pace(900); }
         }
-        if (ok) { state.done++; unsent++; await pace(900 + Math.random() * 700); }
+        if (ok) { if (state.lastForMe) state.removedForMe++; else state.done++; unsent++; await pace(900 + Math.random() * 700); }
         else { state.skipped++; state.fails.push(ownText(bubble).slice(0, 30) + ' :: ' + state.why); }
         progress();
       }
@@ -276,7 +292,7 @@
     state.running = false;
     if (state.closed) { say('The chat closed unexpectedly - open it again and tap Unsend all. Unsent ' + state.done); return; }
     say((finished ? 'Finished: oldest to newest, nothing left to unsend. ' : 'Stopped. ') +
-      'Unsent ' + state.done + ', skipped ' + state.skipped);
+      'Unsent ' + state.done + (state.removedForMe ? ', removed for you ' + state.removedForMe : '') + ', skipped ' + state.skipped);
   }
 
   window.__mc = {

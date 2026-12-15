@@ -65,7 +65,7 @@ The APK is written to `app/build/outputs/apk/debug/`, and a copy named `Messenge
 
 - **Facebook changes its site often.** The script relies on Facebook's page structure and on English button text. If the UI changes, or your account is not set to English, it may skip messages. The text patterns live in the `L` object at the top of `unsend.js`; add your language there.
 - **Tested on** a handful of one-to-one chats: text, a pinned location, ended live-location shares, screenshots/photos and videos. Voice messages, files, stickers/GIFs and group chats have not been tested end to end.
-- Some message types do not offer "Unsend for everyone". They are skipped, and the skip count goes up.
+- Not every message can be unsent for everyone (call entries, for example, only offer "Remove"). The app always prefers **Unsend for everyone**; if that is not offered it falls back to **Unsend for you**, and if there is no Unsend at all, to **Remove**. Those fallbacks only affect your own view, and the status line counts them separately as "removed for you".
 - It automates Facebook's web interface, which Meta's terms may not allow. Use it only on your own account, at your own risk. Heavy automated activity can trigger temporary blocks.
 - Android only.
 

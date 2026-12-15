@@ -8,7 +8,8 @@
 
   const L = {
     menu:     [/^unsend$/i, /^intrekken$/i],
-    more:     [/^more actions$/i, /^more$/i, /^meer/i],
+    // The label is now "More actions for your message: <text>", so match the start only.
+    more:     [/^more actions/i, /^more$/i, /^meer/i],
     everyone: [/unsend for everyone/i, /voor iedereen/i],
     forYou:   [/for you$/i, /voor jou$/i],
     confirm:  [/^remove$/i, /^verwijder(en)?$/i],
